@@ -62,7 +62,7 @@ class Historial(ConCLI):
     def test_codex_no_ve_lo_solo_claude(self):
         from alma import history
 
-        r = history.buscar(self.ag, "reunion", motor="codex")
+        r = history.buscar(self.ag, "reunion", motor="codex", excluir="en-curso")
         self.assertEqual(({x["session"] for x in r["results"]}, r["hidden_claude_only"]), ({"s-codex", "s-hermes"}, 1))
         with self.assertRaises(SystemExit):
             history.mostrar(self.ag, "s-claude", motor="codex")
@@ -75,3 +75,16 @@ class Historial(ConCLI):
         self.assertEqual((rc, d["total"], d["hidden_claude_only"]), (0, 0, 1))
         rc, out, _ = self.alma("--json", "lumen", "history", "search", "globex")
         self.assertEqual(json.loads(out)["total"], 1)
+
+    def test_sin_permiso_para_la_cache_igual_busca(self):
+        from alma import history
+
+        with mock.patch.object(Path, "write_text", side_effect=PermissionError("sandbox")):
+            self.assertEqual(history.buscar(self.ag, "presupuesto")["total"], 1)
+
+    def test_desde_codex_la_conversacion_en_curso_no_cuenta(self):
+        from alma import history
+
+        self.assertEqual(history.buscar(self.ag, "presupuesto", motor="codex")["total"], 0)
+        self.assertEqual(history.buscar(self.ag, "presupuesto", motor="codex", excluir="otra")["total"], 1)
+        self.assertEqual(history.buscar(self.ag, "presupuesto")["total"], 1)

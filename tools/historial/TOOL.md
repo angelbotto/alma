@@ -2,7 +2,8 @@
 
 Tus conversaciones pasadas con la persona: las de Claude y Codex, y el historial de antes de alma si está
 conectado. Úsalo cuando la persona diga «¿cómo lo hicimos la otra vez?», «ya habíamos visto esto», «¿qué pasó
-con X?», o antes de rehacer algo que probablemente ya se trabajó:
+con X?», o antes de rehacer algo que probablemente ya se trabajó. Úsalo primero, antes que cualquier otra búsqueda
+de sesiones: es la única que ve tu historial de antes de alma y la que respeta tus reglas:
 
 - `alma history search <palabras> [--since AAAA-MM-DD] [--limit 8]` — todas las palabras en un mismo mensaje,
   sin importar mayúsculas ni tildes; muestra fecha, motor, sesión y un recorte.

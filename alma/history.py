@@ -18,6 +18,7 @@ from .config import Agente, global_conf
 
 CACHE = Path("~/.cache/alma").expanduser() / "codex-cwd.json"
 ANCHO = 160
+EN_CURSO_S = 120
 
 
 def normal(t: str) -> str:
@@ -35,7 +36,7 @@ def _claude(ag: Agente):
     bases = [Path.home() / ".claude"] + (sorted(d for d in CUENTAS.iterdir() if d.is_dir()) if CUENTAS.is_dir() else [])
     for base in bases:
         for f in (base / "projects" / slug).glob("*.jsonl"):
-            yield {"engine": "claude", "session": f.stem, "date": _fecha(f.stat().st_mtime), "title": "",
+            yield {"engine": "claude", "session": f.stem, "date": _fecha(f.stat().st_mtime), "mtime": f.stat().st_mtime, "title": "",
                    "messages": lambda f=f: MOTOR.leer_transcript(str(f))}
 
 
@@ -65,18 +66,25 @@ def _codex(ag: Agente):
                 meta = [mtime, p.get("cwd") or "", p.get("id") or f.stem]
             nuevo[real] = meta
             if meta[1] == str(ag.dir):
-                yield {"engine": "codex", "session": meta[2], "date": _fecha(mtime), "title": "",
+                yield {"engine": "codex", "session": meta[2], "date": _fecha(mtime), "mtime": mtime, "title": "",
                        "messages": lambda f=f: MOTOR.leer_transcript(str(f))}
     if nuevo != cache:
-        CACHE.parent.mkdir(parents=True, exist_ok=True)
-        CACHE.write_text(json.dumps(nuevo))
+        try:  # only a cache: a sandboxed engine may not write here, and the search still works without it
+            CACHE.parent.mkdir(parents=True, exist_ok=True)
+            CACHE.write_text(json.dumps(nuevo))
+        except OSError:
+            pass
 
 
 def _hermes(ag: Agente, ruta: str):
     db = Path(ruta.format(agent=ag.nombre, agente=ag.nombre)).expanduser()
     if not db.exists():
         return
-    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        c.execute("select 1 from sessions limit 1")
+    except sqlite3.Error:  # a sandbox that can't touch the -shm file still reads the db as it is on disk
+        c = sqlite3.connect(f"file:{db}?immutable=1", uri=True)
     try:
         sesiones = {sid: (ts, titulo) for sid, ts, titulo in c.execute("select id, started_at, title from sessions")}
         por_sesion = {}
@@ -93,13 +101,20 @@ def _hermes(ag: Agente, ruta: str):
 LECTORES = {"hermes": _hermes}
 
 
+def _seguro(gen):
+    try:
+        yield from gen
+    except (OSError, sqlite3.Error, ValueError):  # one unreadable source does not stop the others
+        return
+
+
 def sesiones(ag: Agente):
-    yield from _claude(ag)
-    yield from _codex(ag)
+    yield from _seguro(_claude(ag))
+    yield from _seguro(_codex(ag))
     for s in (global_conf().get("history") or global_conf().get("historial") or {}).get("sources") or []:
         leer = LECTORES.get(s.get("kind"))
         if leer and s.get("path"):
-            yield from leer(ag, s["path"])
+            yield from _seguro(leer(ag, s["path"]))
 
 
 def _recorte(texto: str, palabra: str) -> str:
@@ -125,6 +140,8 @@ def buscar(ag: Agente, consulta: str, motor: str = "", limite: int = 8, desde: s
     for s in sesiones(ag):
         if (desde and s["date"] and s["date"] < desde) or (excluir and s["session"] == excluir):
             continue
+        if motor and not excluir and s["engine"] == motor and time.time() - s.get("mtime", 0) < EN_CURSO_S:
+            continue  # called from a session whose id alma doesn't know (Codex threads): the live one is not history
         try:
             msgs = s["messages"]()
         except Exception:  # noqa: BLE001 — one unreadable session does not stop the search
