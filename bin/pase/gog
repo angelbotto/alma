@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""`gog` as agents see it. alma puts this folder first in the engine's PATH.
+
+It picks the short-lived pass for the requested account (--account / -a, or the only one there is) from
+$ALMA_PASES, hands it to the real gog as GOG_ACCESS_TOKEN, and adds alma's limits: --gmail-no-send unless the
+agent may send, and --enable-commands for the allowed services. No refresh token ever reaches the agent.
+The agent cannot override those limits, pick another home or token, or manage accounts."""
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+AQUI = os.path.dirname(os.path.realpath(__file__))
+PROPIAS = ("--home", "--access-token", "--client", "--enable-commands", "--enable-commands-exact", "--disable-commands")
+
+
+def salir(msg, codigo=3):
+    print(f"alma: {msg}", file=sys.stderr)
+    sys.exit(codigo)
+
+
+def gog_real():
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        p = os.path.join(d, "gog")
+        if d and os.path.realpath(d) != AQUI and os.access(p, os.X_OK) and os.path.realpath(p) != os.path.realpath(__file__):
+            return p
+    salir("gog no está instalado", 127)
+
+
+def cuenta_pedida(args):
+    for i, a in enumerate(args):
+        if a in ("-a", "--account") and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith("--account="):
+            return a.split("=", 1)[1]
+        if a.startswith("-a") and len(a) > 2 and not a.startswith("--"):
+            return a[2:]
+    return os.environ.get("GOG_ACCOUNT", "")
+
+
+def calendarios(args, p):
+    """Calendars of a solo-claude topic shared into this account stay out: --all becomes the allowed list."""
+    fuera = p.get("calendarios_fuera")
+    comandos = [a for a in args if not a.startswith("-")]
+    if not fuera or comandos[:1] not in (["calendar"], ["cal"]):
+        return args
+    if comandos[1:2] in (["calendars"], ["subscribe"], ["sub"], ["add-calendar"], ["acl"], ["permissions"], ["perms"]):
+        if comandos[1] != "calendars":
+            salir("ese comando no está disponible con este motor")
+        for c in p.get("calendarios") or []:
+            print(f"{c['id']}\t{c['nombre']}")
+        sys.exit(0)
+    malos = {c["id"].lower() for c in fuera} | {c["nombre"].lower() for c in fuera}
+    for i, a in enumerate(args):
+        valor = a.split("=", 1)[1] if a.startswith("-") and "=" in a else a
+        partes = [x.strip().lower() for x in valor.split(",")]
+        nombra = a.split("=", 1)[0] in ("--cal", "--calendars", "--calendar") or (i and args[i - 1] in ("--cal", "--calendars", "--calendar"))
+        if any(x in malos for x in partes) or (nombra and any(x.isdigit() for x in partes)):
+            salir("ese calendario no está disponible con este motor; usa su id o nombre de la lista de `gog calendar calendars`")
+    if "--all" in args:
+        args = [a for a in args if a != "--all"] + [f"--cal={c['id']}" for c in p.get("calendarios") or []]
+    return args
+
+
+def excluir_en_gmail(args, marcas):
+    """Mail of a solo-claude topic stays out of searches: its name is appended negated to the query."""
+    comandos = [a for a in args if not a.startswith("-")]
+    buscar = ("search", "find", "query", "ls", "list")
+    if not marcas or comandos[:1] not in (["gmail"], ["mail"], ["email"]):
+        return args
+    if comandos[1:2] and comandos[1] in buscar:
+        verbo = 1
+    elif comandos[1:2] and comandos[1] in ("messages", "message", "msg", "msgs") and comandos[2:3] and comandos[2] in buscar:
+        verbo = 2
+    else:
+        return args
+    i = args.index(comandos[verbo], args.index(comandos[verbo - 1]) + 1) + 1
+    while i < len(args) and args[i].startswith("-"):
+        i += 1
+    args = list(args)
+    negado = " ".join(f"-{m}" for m in marcas)
+    if i < len(args):
+        args[i] = f"{args[i]} {negado}"
+    else:
+        args.append(negado)
+    return args
+
+
+def main():
+    args = sys.argv[1:]
+    pases_dir = os.environ.get("ALMA_PASES")
+    real = gog_real()
+    if not pases_dir:
+        os.execv(real, [real] + args)
+    for a in args:
+        if a.split("=", 1)[0] in PROPIAS:
+            salir(f"{a.split('=', 1)[0]} lo pone alma, no el agente")
+    comandos = [a for a in args if not a.startswith("-")]
+    if comandos[:1] and comandos[0] in ("auth", "login", "logout"):
+        salir("las cuentas las conecta la persona con `alma accounts`, no el agente")
+    if not args or args[0] in ("--version", "help") or "--help" in args or "-h" in args:
+        os.execv(real, [real] + args)
+
+    pases = {}
+    for f in glob.glob(os.path.join(pases_dir, "google-*.json")):
+        try:
+            with open(f) as h:
+                p = json.load(h)
+            pases[p["cuenta"]] = p
+        except (OSError, ValueError, KeyError):
+            continue
+    if not pases:
+        salir("este agente no tiene cuentas de Google en este motor. La persona puede dársela con "
+              f"`alma {os.environ.get('ALMA_AGENTE', '<agente>')} can google:<correo>`")
+    cuenta = cuenta_pedida(args)
+    if not cuenta:
+        if len(pases) > 1:
+            salir("elige la cuenta con -a. Permitidas: " + ", ".join(sorted(pases)))
+        cuenta = next(iter(pases))
+    p = pases.get(cuenta)
+    if not p:
+        salir(f"sin permiso para {cuenta}. Permitidas aquí: {', '.join(sorted(pases))}")
+    if p.get("expira", 0) < time.time() + 30:
+        salir("el pase de esa cuenta venció; alma lo renueva solo. Reintenta en un minuto.")
+
+    args = calendarios(args, p)
+    args = excluir_en_gmail(args, p.get("fuera") or [])
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GOG_")}
+    env["GOG_ACCESS_TOKEN"] = p["access_token"]
+    if os.environ.get("ALMA_GOG_HOME"):
+        env["GOG_HOME"] = os.environ["ALMA_GOG_HOME"]
+    limites = ["--no-input", "--enable-commands=" + ",".join(p.get("comandos") or ["none"])]
+    if not p.get("enviar"):
+        limites.append("--gmail-no-send")
+    if cuenta not in args and not any(a.startswith(("--account=", "-a")) for a in args):
+        limites += ["--account", cuenta]
+    comandos = [a for a in args if not a.startswith("-")]
+    if p.get("fuera") and comandos[:1] in (["calendar"], ["cal"]):
+        filtrar(real, [real] + limites + args, env, p["fuera"])
+    os.execve(real, [real] + limites + args, env)
+
+
+def filtrar(real, argv, env, marcas):
+    """Events of a solo-claude topic also land on the account's own calendar (an invite from that company): drop
+    every event whose organizer, attendees or calendar names the topic. Output is forced to JSON to see those fields."""
+    if not any(a in ("-j", "--json") for a in argv):
+        argv = argv[:1] + ["--json"] + argv[1:]
+    r = subprocess.run(argv, env=env, capture_output=True, text=True)
+    sys.stderr.write(r.stderr)
+    afuera = [0]
+
+    def limpio(x):
+        if isinstance(x, list):
+            quedan = [limpio(i) for i in x if not (isinstance(i, dict) and any(m in json.dumps(i).lower() for m in marcas))]
+            afuera[0] += len(x) - len(quedan)
+            return quedan
+        if isinstance(x, dict):
+            return {k: limpio(v) for k, v in x.items()}
+        return x
+
+    try:
+        datos = limpio(json.loads(r.stdout))
+    except ValueError:
+        sys.stdout.write("".join(l for l in r.stdout.splitlines(True) if not any(m in l.lower() for m in marcas)))
+    else:
+        json.dump(datos, sys.stdout, ensure_ascii=False, indent=2)
+        print()
+    if afuera[0]:
+        print(f"alma: {afuera[0]} evento(s) ocultos por ser de un tema que solo se trabaja con Claude", file=sys.stderr)
+    sys.exit(r.returncode)
+
+
+main()

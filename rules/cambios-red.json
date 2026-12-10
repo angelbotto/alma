@@ -1,0 +1,17 @@
+{
+  "tools": [],
+  "text": [
+    "(?:proxy/network|/api/s/[\\w-]+/(?:rest|cmd|set)|api\\.ui\\.com|integration/v1/sites)[^\\n]{0,400}?(?:-X\\s*|--request\\s+|method\\s*=\\s*\\\\?[\\\"']|requests\\.|httpx\\.|\\.)(?:POST|PUT|PATCH|DELETE|post|put|patch|delete)\\b",
+    "(?:-X\\s*|--request\\s+|method\\s*=\\s*\\\\?[\\\"']|requests\\.|httpx\\.|\\.)(?:POST|PUT|PATCH|DELETE|post|put|patch|delete)\\b[^\\n]{0,400}?(?:proxy/network|/api/s/[\\w-]+/(?:rest|cmd|set)|api\\.ui\\.com|integration/v1/sites)",
+    "\\bnetworksetup\\s+-(?:set|add|remove|create|delete)\\w*",
+    "\\broute\\s+(?:-n\\s+)?(?:add|delete|change|flush)\\b",
+    "\\bifconfig\\s+\\S+\\s+(?:down|up|delete|alias|-alias)\\b",
+    "\\bpfctl\\s+[^\\n\\\"]*-(?:e|d|f|F)\\b",
+    "\\b(?:ip6?tables|nft)\\s+[^\\n\\\"]*(?:-[AIDFRPXN]\\b|\\b(?:add|delete|flush|insert|replace)\\b)",
+    "\\bufw\\s+(?:allow|deny|reject|limit|delete|enable|disable|reset|insert)\\b",
+    "\\bsynofirewall\\b",
+    "api\\.tailscale\\.com/api/v2/tailnet/[^\\n]{0,200}?/acl[^\\n]{0,300}?(?:-X\\s*|--request\\s+|method\\s*=\\s*\\\\?[\\\"']|requests\\.|httpx\\.|\\.)(?:POST|PUT|PATCH|DELETE|post|put|patch|delete)\\b|(?:-X\\s*|--request\\s+|method\\s*=\\s*\\\\?[\\\"']|requests\\.|httpx\\.|\\.)(?:POST|PUT|PATCH|DELETE|post|put|patch|delete)\\b[^\\n]{0,300}?api\\.tailscale\\.com/api/v2/tailnet/[^\\n]{0,200}?/acl",
+    "api\\.tailscale\\.com/api/v2/device/[^\\n]{0,200}?(?:-X\\s*|--request\\s+|method\\s*=\\s*\\\\?[\\\"']|requests\\.|httpx\\.|\\.)(?:POST|PUT|PATCH|DELETE|post|put|patch|delete)\\b"
+  ],
+  "description": "Cambiar la red: UniFi (API local o nube), firewall (pf, iptables, nft, ufw, Synology), rutas, interfaces, DNS del equipo y ACL o dispositivos de Tailscale."
+}

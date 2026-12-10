@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Herdr channel: one tab per agent session in a Herdr space. JSON in on stdin, JSON out on stdout.
+
+  in : {"accion": "abrir", "agente": "lumen", "titulo": "lumen", "carpeta": "/…/lumen", "argv": ["alma", "lumen", "--here"]}
+  out: {"ok": true, "tab": "<id>", "retomada": true|false}  or  {"ok": false, "error": "…"}
+
+  in : {"action": "deliver", "agent": "lumen", "id": "<unique>", "text": "…", "kind": "job"|"alert", "title": "…", …}
+  out: {"ok": true, "duplicate": false}  — only once the line is on disk in the chat's thread
+
+`deliver` appends an agent message to the Herdr chat thread (<chat_dir>/<agent>.jsonl) on the machine where the
+chat lives (`herdr.chat_host`, default this machine; `herdr.chat_dir`, default ~/.local/state/herdr/chats). The id makes
+it idempotent: a retry after a lost answer never shows the message twice.
+
+The space comes from $ALMA_HERDR_ESPACIO or `herdr.space` (old: `herdr.espacio`) in $ALMA_HOME/_comun/config.json; without one,
+the selected space. A tab with the same title is shown again instead of opening a second one."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERDR = os.environ.get("ALMA_HERDR_APP", "herdr-app")
+
+
+def config():
+    home = Path(os.environ.get("ALMA_HOME") or "~/Agents").expanduser()
+    try:
+        return json.loads((home / "_comun" / "config.json").read_text()).get("herdr") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def herdr(*args):
+    r = subprocess.run([HERDR, *args], capture_output=True, text=True, timeout=30)
+    salida = r.stdout.strip()
+    datos = json.loads(salida) if salida.startswith(("{", "[")) else {}
+    if r.returncode != 0 or (isinstance(datos, dict) and datos.get("error")):
+        raise RuntimeError((isinstance(datos, dict) and datos.get("error")) or r.stderr.strip() or salida)
+    return datos
+
+
+def sin_maquina(i):
+    return (i or "").split("/")[-1]
+
+
+SHELLS = {"zsh", "bash", "sh", "fish", "nu", "-zsh", "-bash"}
+
+
+def en_shell(terminal):
+    """True when the agent exited and Herdr left a bare shell in the tab."""
+    if not terminal:
+        return True
+    r = subprocess.run(["hc", "get", terminal, "--json"], capture_output=True, text=True, timeout=15)
+    try:
+        fg = (json.loads(r.stdout).get("foreground") or {}).get("name", "")
+    except ValueError:
+        return False
+    return os.path.basename(fg) in SHELLS
+
+
+def abrir(p):
+    espacio = os.environ.get("ALMA_HERDR_ESPACIO") or config().get("space") or config().get("espacio") or ""
+    estado = herdr("ls")
+    espacios = estado.get("spaces") if isinstance(estado, dict) else estado
+    for sp in espacios or []:
+        if espacio and sin_maquina(sp.get("id")) != sin_maquina(espacio):
+            continue
+        for tab in sp.get("tabs") or []:
+            if tab.get("name") != (p.get("title") or p.get("titulo")):
+                continue
+            terminales = tab.get("terminals") or []
+            if terminales and not en_shell(terminales[0].get("terminal")):
+                herdr("do", "space.select", json.dumps({"id": sp["id"]}))
+                herdr("do", "tab.select", json.dumps({"id": tab["id"]}))
+                return {"ok": True, "tab": tab["id"], "resumed": True, "retomada": True}
+            # The agent is gone from this tab: replace the tab rather than typing into a shell.
+            herdr("do", "tab.close", json.dumps({"id": tab["id"], "confirmed": True}))
+    titulo = p.get("title") or p.get("titulo")
+    pedido = {"name": titulo, "folder": p.get("folder") or p.get("carpeta"), "argv": p["argv"], "focus": True}
+    if espacio:
+        pedido["space"] = sin_maquina(espacio)
+    r = herdr("do", "tab.new", json.dumps(pedido))
+    return {"ok": True, "tab": (r or {}).get("id") if isinstance(r, dict) else None, "resumed": False, "retomada": False}
+
+
+APPEND = r"""
+import fcntl, json, os, sys
+f = os.path.expanduser(sys.argv[1])
+linea = sys.stdin.read().strip()
+mid = json.loads(linea)["id"]
+os.makedirs(os.path.dirname(f), exist_ok=True)
+with open(f, "a+") as h:
+    fcntl.flock(h, fcntl.LOCK_EX)
+    h.seek(0)
+    if any(json.loads(l).get("id") == mid for l in h if l.strip().startswith("{") and mid in l):
+        print('{"ok": true, "duplicate": true}')
+    else:
+        h.seek(0, 2)
+        h.write(linea + "\n")
+        h.flush()
+        os.fsync(h.fileno())
+        print('{"ok": true, "duplicate": false}')
+"""
+
+
+def deliver(p):
+    import shlex
+    import socket
+    import time
+
+    c = config()
+    host = os.environ.get("ALMA_HERDR_CHAT_HOST") or c.get("chat_host", "")
+    archivo = f"{os.environ.get('ALMA_HERDR_CHAT_DIR') or c.get('chat_dir', '~/.local/state/herdr/chats')}/{p['agent']}.jsonl"
+    linea = {"ts": int(time.time() * 1000), "rol": "agente", "texto": p.get("text") or "", "id": p["id"],
+             "origen": {k: p[k] for k in ("kind", "job", "title", "ok") if k in p}}
+    if p.get("model") or p.get("engine"):
+        linea["alma"] = {"motor": p.get("engine"), "modelo": p.get("model")}
+    entrada = json.dumps(linea, ensure_ascii=False)
+    local = host in ("", "local", socket.gethostname().split(".")[0].lower())
+    cmd = ["python3", "-c", APPEND, archivo]
+    if not local:
+        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, " ".join(shlex.quote(x) for x in cmd)]
+    r = subprocess.run(cmd, input=entrada, capture_output=True, text=True, timeout=60)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"ok": False, "error": (r.stderr.strip() or r.stdout.strip() or f"salida {r.returncode}")[-300:]}
+
+
+def main():
+    try:
+        p = json.loads(sys.stdin.read() or "{}")
+        accion = p.get("action") or p.get("accion")
+        if accion == "deliver":
+            print(json.dumps(deliver(p)))
+        elif accion in ("open", "abrir"):
+            print(json.dumps(abrir(p)))
+        else:
+            raise ValueError(f"acción desconocida: {accion}")
+    except Exception as e:
+        print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}))
+
+
+if __name__ == "__main__":
+    main()

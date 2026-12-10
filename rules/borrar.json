@@ -1,0 +1,10 @@
+{
+  "description": "Borrar: archivos (rm, trash, unlink, rmdir, os.remove, shutil.rmtree, .unlink) y lo que los conectores declaren como borrar.",
+  "tools": [],
+  "text": [
+    "(?:^|[;&|(`'\\\"]\\s*|\\b(?:sudo|xargs|command|exec)\\s+)rm(?:\\s+-\\S+)*\\s+(?!-)(?!\\\\?[\\\"']?(?:/tmp/|/private/tmp/|/var/folders/|\\$TMPDIR))\\S",
+    "(?:^|[;&|(`'\\\"]\\s*)(?:trash|unlink|rmdir)\\s+\\S",
+    "\\bos\\.(?:remove|unlink)\\(|\\bshutil\\.rmtree\\(|\\.unlink\\(",
+    "\\*\\*\\* Delete File:"
+  ]
+}

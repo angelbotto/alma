@@ -1,0 +1,14 @@
+{
+  "nombre": "Lumen",
+  "idioma": "en",
+  "motor": "claude",
+  "modelo": "sonnet",
+  "esfuerzo": "medium",
+  "rapido": {"esfuerzo": "low"},
+  "codex": {"modelo": "", "rapido": {"esfuerzo": "low"}},
+  "mcp": [],
+  "revisar": "importante",
+  "reglas": {
+    "enviar-correo": "requiere-go"
+  }
+}

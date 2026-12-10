@@ -1,0 +1,7 @@
+{
+  "description": "Crear o ampliar recursos que cuestan en la nube (AWS).",
+  "tools": [],
+  "text": [
+    "\\baws\\b[^\\n\\\"]*?\\s(?:run-instances|create-[\\w-]+|allocate-[\\w-]+|purchase-[\\w-]+|modify-[\\w-]+|start-instances|request-spot-[\\w-]+)\\b"
+  ]
+}

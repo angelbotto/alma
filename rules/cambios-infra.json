@@ -1,0 +1,24 @@
+{
+  "description": "Cambiar infraestructura: reiniciar o parar servicios y contenedores, apagar máquinas, mutar DNS/túneles de Cloudflare, Tailscale, push, merge o redeploy.",
+  "tools": [],
+  "text": [
+    "\\bdocker(?:\\s+compose|-compose)?(?:\\s+-\\S+(?:\\s+[^-\\s'\\\"]\\S*)?)*(?:\\s+(?:container|volume|network|image|system|builder|service|stack))?(?:\\s+-\\S+(?:\\s+[^-\\s'\\\"]\\S*)?)*\\s+(?:restart|stop|start|rm|rmi|kill|up|down|pull|prune|create|run|update|deploy)\\b",
+    "\\blaunchctl\\s+(?:load|unload|bootout|bootstrap|kickstart|enable|disable|remove)\\b",
+    "\\bsystemctl(?:\\s+-\\S+(?:\\s+[^-\\s'\\\"]\\S*)?)*\\s+(?:restart|stop|start|disable|enable|mask|reload)\\b",
+    "\\bsynopkg\\s+(?:start|stop|restart|install|uninstall)\\b",
+    "\\bsynoservice(?:ctl)?\\s+--?(?:restart|stop|start)\\b",
+    "(?:^|[;&|(`'\\\"]\\s*|\\b(?:sudo(?:\\s+-\\S+)*|xargs|exec|command|nohup)\\s+)(?:reboot|shutdown|halt|poweroff)\\b",
+    "api\\.cloudflare\\.com[^\\n]{0,300}?(?:-X\\s*|--request\\s+)(?:POST|PUT|PATCH|DELETE)|(?:-X\\s*|--request\\s+)(?:POST|PUT|PATCH|DELETE)[^\\n]{0,300}?api\\.cloudflare\\.com",
+    "\\bcloudflared\\s+tunnel\\s+(?:create|delete|route|cleanup)\\b",
+    "\\bwrangler\\s+(?:deploy|publish|delete|secret\\s+put|pages\\s+deploy|dns)\\b",
+    "\\btailscale\\s+(?:set|up|down|logout|serve|funnel)\\b",
+    "\\bgh\\s+pr\\s+merge\\b",
+    "\\bgit\\s+push\\b",
+    "\\brailway\\s+(?:up|redeploy|down|variables\\s+--set|variables\\s+set|delete)\\b",
+    "(?:^|[;&|(`'\\\"]\\s*|\\b(?:sudo(?:\\s+-\\S+)*|xargs|exec|command|nohup)\\s+)kill(?:all)?\\s+(?:-\\S+\\s+)*\\S",
+    "\\bbrew\\s+services\\s+(?:start|stop|restart|run|kill)\\b",
+    "\\bpm2\\s+(?:restart|stop|delete|reload|kill)\\b",
+    "\\bsupervisorctl\\s+(?:restart|stop|start|reload)\\b",
+    "\\bservice\\s+\\S+\\s+(?:restart|stop|start)\\b"
+  ]
+}

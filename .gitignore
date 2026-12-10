@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.alma/
+.DS_Store
+# generated inside an agent folder
+examples/*/CLAUDE.md
+examples/*/AGENTS.md
+examples/*/.claude/
+examples/*/.agents/
+examples/*/.codex/

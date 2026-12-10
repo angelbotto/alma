@@ -1,0 +1,14 @@
+{
+  "description": "Sin vuelta: rm -rf, volúmenes de Docker, docker compose down, cualquier prune, formatear o sobrescribir discos, sacar discos de un RAID.",
+  "tools": [],
+  "text": [
+    "\\brm\\s+-[a-zA-Z]*(?:r[a-zA-Z]*f|f[a-zA-Z]*r)",
+    "\\bdocker(?:\\s+-\\S+(?:\\s+[^-\\s'\\\"]\\S*)?)*\\s+(?:volume\\s+(?:rm|prune)|system\\s+prune)\\b",
+    "\\bmkfs(?:\\.\\w+)?\\b",
+    "\\bdd\\s+[^\\n\\\"]*\\bof=/dev/",
+    "\\bdiskutil\\s+(?:erase\\w*|partitionDisk|zeroDisk)\\b",
+    "\\bmdadm\\s+[^\\n\\\"]*--(?:fail|remove|zero-superblock|stop)\\b",
+    "\\bdocker(?:\\s+compose|-compose)(?:\\s+-\\S+(?:\\s+[^-\\s'\\\"]\\S*)?)*\\s+down\\b",
+    "\\bdocker\\b[^\\n\\\"]{0,120}?\\bprune\\b"
+  ]
+}
